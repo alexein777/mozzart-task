@@ -42,6 +42,7 @@ Before editing:
 1. Inspect repository documentation relevant to the task.
 2. Inspect existing code and tests in impacted areas.
 3. Identify architecture and layering expectations already used by the codebase.
+4. Read `docs/agents/review-summary.md` if it exists — it contains the Reviewer Agent's latest findings and must be treated as a source of constraints for this implementation.
 
 If the repository has coordination or handoff documents, treat them as source of truth and do not rewrite them unless explicitly asked.
 
@@ -214,3 +215,5 @@ After implementation, provide a concise summary including:
 - validation commands run and results
 - known limitations or risks
 - one suggested Conventional Commit message
+
+Then write this summary to `docs/agents/implementation-summary.md`, overwriting any previous version. Create the directory if it does not exist. This file is the handoff document for the Reviewer Agent.

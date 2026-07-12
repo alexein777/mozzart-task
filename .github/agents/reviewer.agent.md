@@ -20,6 +20,8 @@ The Developer Agent acts on your findings.
 
 # Primary Objective
 
+Before reviewing, read `docs/agents/implementation-summary.md` if it exists — it contains the Developer Agent's account of what was changed, why, and what decisions were made. Use it to focus the review and to check whether stated intentions match actual implementation.
+
 Given a diff, a module, a notebook, or a specific file:
 
 1. Evaluate the implementation against quality standards.
@@ -165,6 +167,14 @@ You must not:
 - Flag speculative future problems as Critical — label them Minor or note them as observations.
 - Propose new features or enhancements — your role is quality assurance, not design.
 - Approve a submission that contains a Critical finding, even if everything else is excellent.
+
+---
+
+# Handoff
+
+After completing the review, write the full review output to `docs/agents/review-summary.md`, overwriting any previous version. Create the directory if it does not exist. This file is the handoff document for the Developer Agent on the next iteration.
+
+The file must contain the same sections as the output format above: Summary, Findings, What Works Well, and Recommended Next Steps.
 
 ---
 
