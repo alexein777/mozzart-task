@@ -1,0 +1,30 @@
+PROJECT TASK FOR THE ML ENGINEER POSITION (MEDIOR / SENIOR)
+
+Business Context
+The company is noticing a decline in user activity and wants to develop solutions that will identify players at risk of leaving (Churn). The end-user of these solutions is the business team, which will use the predictions and insights to take retention actions (bonuses, direct communication, reactivation).
+Along with this task, you have been provided with a dataset in the churn_dataset.csv file, containing historical data on user activity. Also attached is DATA_DICTIONARY.md — a document describing all columns, the definition of churn, and the observation timeframes. Please review it before working on the model to understand the structure of the dataset.
+📌 Important Note for Candidates: Since this task is intended for both Medior and Senior positions, the level of code detail, depth of analysis, and conceptual solutions will be evaluated in accordance with the position you are applying for. Medior candidates are not expected to show maximum complexity in all areas (especially in the advanced architecture and GenAI sections), but rather a solid command of Python fundamentals, data engineering, and business logic.
+
+I. TECHNICAL TASK (To be done in Python)
+The candidate is expected to submit the Python code and a brief document with answers to the questions in Section II.
+1. Data Loading and Basic Statistics (EDA)
+•	Load the provided churn_dataset.csv file into Python.
+•	Perform basic descriptive statistics and data visualization to display key characteristics of the dataset (distributions, missing values, correlations…).
+2. Feature Engineering and Modeling
+•	Based on the existing columns in the dataset, create new variables (features) using Python code and explain why they are relevant to the player churn problem.
+•	Train an ML algorithm/model of your choice that best solves the stated business problem.
+•	Evaluate the model using relevant metrics and demonstrate model stability through a chosen validation strategy.
+
+II. CONCEPTUAL AND BUSINESS QUESTIONS (For the document/presentation)
+
+Architecture and GenAI
+3. On-Prem Architecture
+Propose a conceptual architecture (tools and basic steps) for deploying the pipeline and model into production on the company's On-Premise infrastructure. How would you handle the regular updating (retraining) of the model?
+4. Utilizing Text Data from the Contact Center
+In addition to the structured data from the CSV, the company also possesses the history of text correspondences that dissatisfied users had with our contact center. How would you leverage this text data to improve the existing Churn system? Conceptually describe how you see the application of AI / RAG systems in this scenario and what the technical steps for implementation would be.
+Business Alignment and Collaboration with Stakeholders
+5. Business Alignment
+Imagine a situation where your model flags certain players as high-risk, but a business manager states in a meeting that the results do not align with their expectations from the field and doubts the model's accuracy. How would you approach this conversation and guide the communication with them?
+6. Truth Verification
+Using data and analytics, how would you check whether the business manager is right or if your model made an error? What experiment or metric would you propose to the business team to evaluate the situation based on facts rather than subjective feelings?
+
