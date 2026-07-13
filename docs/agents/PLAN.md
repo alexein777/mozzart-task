@@ -82,7 +82,6 @@ notebooks/
   02_feature_engineering.ipynb  # feature engineering + justification
   03_baseline.ipynb             # baseline model + calibration
   04_model_selection.ipynb      # CV hyperparameter search, model comparison
-  05_neural_network.ipynb       # MLP with Keras, interpretability trade-off
 
 src/churn_prediction/
   __init__.py                   # already exists
@@ -171,13 +170,15 @@ Sections:
 Sections:
 1. Preprocessing pipeline definition (`ColumnTransformer` with median imputation + standard scaling)
 2. Model candidates and rationale:
-   - `LogisticRegression` — linear baseline, fast, interpretable
-   - `RandomForestClassifier` — non-linear, handles interactions, robust
-   - `GradientBoostingClassifier` or `XGBClassifier` — best practical performance on tabular data, handles missing values natively
-   - `SVC(probability=True)` — included for breadth; note scaling sensitivity and compute cost
-   - `GaussianNB` — probabilistic baseline; fast, interpretable
+   - `LogisticRegression` — linear reference, fast, interpretable; re-run from baseline for fair comparison
+   - `GaussianNB` — probabilistic lower bound; fast, feature-independence assumption is violated but earns its place as a floor
+   - `SVC(probability=True)` — non-linear breadth candidate; note scaling sensitivity and Platt-scaling calibration overhead
+   - `RandomForestClassifier` — strong ensemble baseline; handles interactions, robust to missingness
+   - `XGBClassifier` — primary GBM candidate; native missing value handling, `scale_pos_weight` for imbalance
+   - `LGBMClassifier` — alternate GBM; histogram-based, `is_unbalance=True`, often reaches different local optima than XGB
+   - `MLPClassifier` — neural baseline on tabular data; drops into existing pipeline factory, no Keras dependency
 3. `StratifiedKFold(n_splits=5)` CV for all models
-4. `RandomizedSearchCV` for top 2 candidates (RF + XGB) — time-bounded
+4. `RandomizedSearchCV` for top 4 candidates (RF, XGB, LGBM, MLP) — time-bounded to 5-minute total budget
 5. Comparison table: mean/std CV ROC-AUC, PR-AUC, Brier Score
 6. Best model: held-out test set evaluation
 7. Calibration — `CalibratedClassifierCV` if needed; reliability diagram
@@ -186,31 +187,6 @@ Sections:
 10. Save best pipeline + metadata to `models/`
 
 **Key architectural note:** The sklearn `Pipeline` object is saved via `joblib`. It includes both preprocessing and the trained model. This is the production artifact.
-
----
-
-#### `05_neural_network.ipynb` — MLP Classifier (Keras)
-
-**Audience:** Technical
-
-Architecture:
-```
-Input(n_features) → Dense(128, relu) → BatchNorm → Dropout(0.3)
-                  → Dense(64, relu)  → BatchNorm → Dropout(0.3)
-                  → Dense(32, relu)
-                  → Dense(1, sigmoid)
-```
-
-Sections:
-1. Preprocessing (same pipeline as notebook 04, fit on train set)
-2. Class weights computation (`compute_class_weight`)
-3. Model definition and compile (`binary_crossentropy`, `Adam`, metrics: `AUC`)
-4. Training with `EarlyStopping(patience=10, restore_best_weights=True)` and `ReduceLROnPlateau`
-5. Full evaluation suite (same as notebook 04 for fair comparison)
-6. Side-by-side comparison with best traditional model from notebook 04
-7. Interpretability trade-off discussion — explain why SHAP is harder with neural nets and what alternatives exist (e.g., LIME, permutation importance)
-
-**Dependency note:** Requires `keras` (via `tensorflow` or standalone `keras` package) added to `pyproject.toml` under a new `[dependency-groups] dl` group to avoid forcing TF install for all users.
 
 ---
 
@@ -301,7 +277,7 @@ Structure:
 | Production-readiness (versioned artifacts, CLI scripts, modular src) | Simplicity — more files than a purely notebook solution |
 | Interpretability (SHAP, calibration, threshold analysis) | Raw AUC maximization (interpretable models may not be the highest AUC) |
 | On-prem deployability (no cloud dependencies, joblib artifacts) | Scalability (CSV-based pipeline doesn't scale to millions of rows without chunking) |
-| MLP over ResNet | Theoretical maximum depth/capacity |
+| sklearn MLPClassifier over Keras/TF MLP | Keras training callbacks (EarlyStopping, LR scheduling) not demonstrated |
 
 ---
 
@@ -316,8 +292,8 @@ Would add proper experiment tracking (params, metrics, artifacts per run). Signi
 ### Alt C: FastAPI Scoring Endpoint Instead of CLI Script
 More "modern" but introduces a server process, port management, and HTTP overhead for what is fundamentally a batch workload. Rejected for this use case; note it as the natural next step if near-real-time scoring is ever required.
 
-### Alt D: PyTorch Instead of Keras for MLP
-More flexible, favored in research. Keras is more readable for demonstrating architecture quickly in a notebook. Given the audience is interviewers, not a research team, Keras wins on clarity.
+### Alt D: Keras/TF MLP as a Separate Notebook
+Would demonstrate EarlyStopping, ReduceLROnPlateau, and epoch-level training curves. Rejected because: (a) on 10k rows / 15 features sklearn MLPClassifier reaches the same capacity ceiling; (b) Keras/TF adds ~500 MB of dependencies with no measurable lift over sklearn MLP; (c) sklearn MLP composes with the existing Pipeline factory and RandomizedSearchCV without wrappers; (d) sound model selection discipline is a stronger interview signal than Keras wiring on tabular data.
 
 ---
 
@@ -327,8 +303,7 @@ Before the Developer Agent begins implementation, confirm:
 
 1. **Dataset size** — How many rows does `churn_dataset.csv` have? If < 10,000, SVM and MLP are likely to overfit; regularization strategy changes.
 2. **Class balance** — What is the actual churn rate? This determines whether class weighting, SMOTE, or threshold shifting is the primary imbalance strategy.
-3. **Keras/TF availability** — Should `tensorflow` or standalone `keras` be added to `pyproject.toml`? Confirm preferred package name and whether GPU is available on the target on-prem machine.
-4. **XGBoost** — Is `xgboost` or `lightgbm` preferred, or both? Should be added to `pyproject.toml` alongside scikit-learn.
+3. **XGBoost + LightGBM + SHAP** — Added to `[dependency-groups] notebook` in `pyproject.toml`. No GPU required; all training is CPU-bound at 10k rows.
 5. **Test set strategy** — The existing `train_baseline.py` uses an 80/20 split with no held-out test set. This plan proposes 60/20/20. Confirm this is acceptable.
 6. **`solution.md` format** — Should this be written as a narrative document (for submission alongside the code), or structured as slides/bullet points for a presentation format?
 
@@ -348,7 +323,6 @@ Implement in this order to maximize feedback loops and avoid rework:
 | 6 | `04_model_selection.ipynb` | pipeline.py, evaluate.py |
 | 7 | `src/churn_prediction/predict.py` | best model from step 6 |
 | 8 | `scripts/run_training.py` + `run_scoring.py` | all src modules |
-| 9 | `05_neural_network.ipynb` | features.py, evaluate.py |
-| 10 | `reports/solution.md` | all notebooks (architecture informed by findings) |
+| 9 | `reports/solution.md` | all notebooks (architecture informed by findings) |
 
 **Immediate next action:** Run the EDA notebook. The class balance and feature distribution findings will directly inform class-weight strategy, scaling decisions, and whether any of the open questions above resolve themselves before the modeling phase.
