@@ -1,120 +1,85 @@
-# Churn Prediction Interview Workspace
+# Churn Prediction Project Guide
 
-This repository is set up as a uv-managed Python project for fast iteration on churn prediction tasks (EDA, feature experiments, baseline models, and notebook prototyping).
+This repository contains an end-to-end churn prediction solution for the Mozzart ML task: exploratory analysis, feature engineering, model development, evaluation, and final conceptual/business answers.
 
-## 1) One-time setup
+## What To Read First
 
-Install uv (if needed):
+1. [reports/solution.md](reports/solution.md)
+	Final written answers for Section II (questions 3-6): on-prem architecture, text/RAG usage, stakeholder alignment, and truth verification.
 
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-source "$HOME/.local/bin/env"
-```
+2. [notebooks/04_model_selection.ipynb](notebooks/04_model_selection.ipynb)
+	Main modeling notebook with candidate comparison, tuning, overfitting diagnostics, threshold analysis, and calibration checks.
 
-Create/sync the virtual environment from the lockfile:
+3. [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb), [notebooks/02_feature_engineering.ipynb](notebooks/02_feature_engineering.ipynb), [notebooks/03_baseline.ipynb](notebooks/03_baseline.ipynb)
+	Supporting analysis flow from data understanding to baseline model.
 
-```bash
-uv sync
-```
+## Repository Map (Important Paths)
 
-## 2) Dependency model in this repo
+### Data
 
-- Main dependencies (always installed): `numpy`, `pandas`, `scikit-learn`, `python-dotenv`
-- Notebook group: `jupyterlab`, `ipykernel`, `matplotlib`, `seaborn`, `plotly`
+- [data/raw/churn_dataset.csv](data/raw/churn_dataset.csv): source dataset provided in the task.
+- [data/processed](data/processed): processed/model-ready datasets produced by feature engineering.
+- [data/interim](data/interim): optional intermediate outputs.
 
-Install everything including notebook tools:
+### Notebooks (Story of the Work)
+
+- [notebooks/00_kickoff.ipynb](notebooks/00_kickoff.ipynb): initial exploration scaffold.
+- [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb): distributions, missingness, correlation patterns, and key risks.
+- [notebooks/02_feature_engineering.ipynb](notebooks/02_feature_engineering.ipynb): engineered features and rationale.
+- [notebooks/03_baseline.ipynb](notebooks/03_baseline.ipynb): baseline logistic regression and first evaluation suite.
+- [notebooks/04_model_selection.ipynb](notebooks/04_model_selection.ipynb): model comparison, tuning, diagnostics, and final selection logic.
+
+### Core Python Package
+
+- [src/churn_prediction/config.py](src/churn_prediction/config.py): project paths and runtime configuration.
+- [src/churn_prediction/features.py](src/churn_prediction/features.py): reusable feature transformations.
+- [src/churn_prediction/pipeline.py](src/churn_prediction/pipeline.py): preprocessing and model pipeline builders.
+- [src/churn_prediction/evaluate.py](src/churn_prediction/evaluate.py): metrics, CV evaluation helpers, and plotting utilities.
+
+### Scripts
+
+- [scripts/train_baseline.py](scripts/train_baseline.py): simple script entry point for quick baseline training.
+
+### Outputs and Deliverables
+
+- [reports/solution.md](reports/solution.md): final conceptual/business write-up (Section II).
+- [reports/figures](reports/figures): exported notebook figures used in analysis and reporting.
+- [models](models): saved model artifacts and metadata.
+
+### Task and Planning Docs
+
+- [docs/brief/task_definition.txt](docs/brief/task_definition.txt): original assignment text.
+- [docs/brief/DATA_DICTIONARY.md](docs/brief/DATA_DICTIONARY.md): column definitions and churn target framing.
+- [docs/agents/PLAN.md](docs/agents/PLAN.md): architecture/implementation plan used during development.
+
+### Tests
+
+- [tests/test_features.py](tests/test_features.py): feature engineering behavior.
+- [tests/test_pipeline.py](tests/test_pipeline.py): preprocessing/pipeline contracts.
+- [tests/test_evaluate.py](tests/test_evaluate.py): metrics and evaluation helpers.
+- [tests/test_config.py](tests/test_config.py): configuration/path loading.
+
+## How To Navigate By Goal
+
+- "I want to understand the business answer": start at [reports/solution.md](reports/solution.md).
+- "I want to inspect model choice and diagnostics": open [notebooks/04_model_selection.ipynb](notebooks/04_model_selection.ipynb).
+- "I want reusable code, not notebook code": use [src/churn_prediction](src/churn_prediction).
+- "I want to validate behavior quickly": run tests in [tests](tests).
+
+## Minimal Setup (Brief)
+
+This project uses `uv` for environment/dependency management.
 
 ```bash
 uv sync --all-groups
 ```
 
-Install only base dependencies:
+Common commands:
 
 ```bash
-uv sync
-```
-
-## 3) Daily uv commands you'll use
-
-Add a package:
-
-```bash
-uv add xgboost
-```
-
-Add a notebook-only package:
-
-```bash
-uv add --group notebook missingno
-```
-
-Remove a package:
-
-```bash
-uv remove xgboost
-```
-
-Run Python inside project env:
-
-```bash
-uv run python -c "import sklearn; print(sklearn.__version__)"
-```
-
-Run a module/script:
-
-```bash
-uv run python scripts/train_baseline.py
-```
-
-## 4) Notebooks
-
-Start JupyterLab with notebook dependencies:
-
-```bash
+uv run pytest -q
 uv run --group notebook jupyter lab
 ```
 
-In VS Code notebooks, pick the interpreter from:
-
-```text
-.venv/bin/python
-```
-
-Starter notebook is available at `notebooks/00_kickoff.ipynb`.
-
-## 5) Environment variables
-
-Copy `.env.example` to `.env` and fill values as needed:
-
-```bash
-cp .env.example .env
-```
-
-## 6) Project layout
-
-```text
-.
-├── data/
-│   ├── raw/
-│   ├── interim/
-│   └── processed/
-├── models/
-├── notebooks/
-├── reports/
-│   └── figures/
-├── scripts/
-├── src/
-│   └── churn_prediction/
-├── tests/
-├── pyproject.toml
-└── uv.lock
-```
-
-## 7) Suggested interview workflow
-
-1. Put the provided dataset into `data/raw/`.
-2. Explore in `notebooks/00_kickoff.ipynb`.
-3. Move stable preprocessing/model code into `scripts/` or `src/churn_prediction/`.
-4. Save trained artifacts in `models/`.
-5. Save final charts in `reports/figures/`.
+In VS Code notebooks, use the interpreter at `.venv/bin/python`.
 
