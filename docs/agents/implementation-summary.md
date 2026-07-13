@@ -3,14 +3,14 @@
 Handoff document for the Reviewer Agent.
 
 ## Implemented task
-Built `notebooks/01_eda.ipynb` per PLAN.md §4.2, covering all 8 prescribed EDA sections. Replaced the 7 empty placeholder cells with 25 structured, narrated cells.
+Built `notebooks/01_eda.ipynb` per PLAN.md §4.2, covering all 8 prescribed EDA sections, then resolved all Reviewer findings (2 Major, 4 Minor) from `docs/agents/review-summary.md`. The notebook has 31 cells (16 code + 15 markdown).
 
 ## Files changed
 - `notebooks/01_eda.ipynb` — full EDA notebook (executed, outputs + figures embedded).
 - `reports/figures/` — 6 new figures: `01_missing_value_heatmap.png`, `02_target_distribution.png`, `03_feature_distributions.png`, `04_outlier_boxplots.png`, `05_correlation_heatmap.png`, `06_bivariate_by_churn.png`.
 
 ## Notebook structure (maps 1:1 to PLAN §4.2)
-0. Environment & data loading — robust project-root resolution via `pyproject.toml`, reuses `churn_prediction.config.load_config`.
+0. Environment & data loading — reuses the editable-installed `churn_prediction` package; paths resolved centrally by `churn_prediction.config.load_config` (no path manipulation).
 1. Dataset overview — dtypes/missing/unique table, numeric `describe`, missing-value heatmap.
 2. Target distribution — class-balance bar chart + explicit imbalance ratio.
 3. Feature distributions — explicit column groups + histogram grid (symlog for |skew|>2).
@@ -33,6 +33,14 @@ Built `notebooks/01_eda.ipynb` per PLAN.md §4.2, covering all 8 prescribed EDA 
 - Symlog axes for skewed features to keep negatives/zeros (e.g. `ggr`) plottable.
 - Figures saved programmatically for reuse in `reports/solution.md`.
 
+## Review findings resolved (from review-summary.md)
+- **[Major] Reproducibility.** Re-ran `nbconvert --execute --inplace`; execution counts are now contiguous **1..16** with no unexecuted/stale cell (verified programmatically).
+- **[Major] Date-column handoff.** §7, §8, the leakage code cell, and the handoff now distinguish **drop-immediately** (`live_bets_count_outcome_window`, `user_id`, `observation_start/end_date`) from **consume-then-drop** date inputs (`registration_date`, `first_live_bet_date`, `last_live_bet_date`) so `features.py` can build `tenure_at_first_bet`.
+- **[Minor] Zero-activity player.** Surfaced `USER_16042` (single zero-bet row, NaN dates/`ggr_margin`) in the missingness narrative and §8, with an explicit decision to drop it in notebook `02`.
+- **[Minor] Dead code.** Removed unused `import sys` and `from pathlib import Path`; reworded the setup markdown (no more "add src/ to the path").
+- **[Minor] Interpretation tension.** Reconciled the Spearman ranking (engagement ≈ |0.44|) with the recency "largest relative gap" (+117%, ρ 0.23) in §6 and §8; SHAP in notebook `04` will arbitrate.
+- **[Minor] Skew test.** All three plotting cells now use `abs(skew) > SKEW_THRESHOLD` consistently.
+
 ## Behaviour added/changed
 - No source code or scripts modified. Notebook-only deliverable + generated figures.
 
@@ -40,7 +48,8 @@ Built `notebooks/01_eda.ipynb` per PLAN.md §4.2, covering all 8 prescribed EDA 
 - None. EDA notebook has no unit-testable logic; correctness validated by full headless execution. Existing `tests/test_config.py` untouched.
 
 ## Validation run
-- `uv run --group notebook jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb` → **all 25 cells executed, no errors**, 6 figures written to `reports/figures/`.
+- `uv run --group notebook jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb` → all cells executed with no errors; 6 figures written to `reports/figures/`.
+- Verified all 16 code cells carry contiguous execution counts 1..16 (none `None`) by parsing the committed `.ipynb`.
 
 ## Known limitations / risks
 - Notebook is exploratory; the column-group definitions are duplicated here and must be centralised in `features.py` (planned step 2) to avoid drift.
