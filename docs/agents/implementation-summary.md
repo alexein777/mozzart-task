@@ -1,66 +1,63 @@
-# Implementation Summary — `01_eda.ipynb`
+# Implementation Summary — Feature Engineering slice
 
-Handoff document for the Reviewer Agent.
+Handoff document for the Reviewer Agent. Overwrites the previous version.
 
 ## Implemented task
-Built `notebooks/01_eda.ipynb` per PLAN.md §4.2, covering all 8 prescribed EDA sections, then resolved all Reviewer findings (2 Major, 4 Minor) from `docs/agents/review-summary.md`. The notebook has 31 cells (16 code + 15 markdown).
+PLAN §4.2 (notebook `02`) and §4.3 (`features.py`): moved all feature logic into a
+pure, tested source module and built a thin notebook that calls it, justifies each
+feature, validates signal, and persists the processed dataset.
 
 ## Files changed
-- `notebooks/01_eda.ipynb` — full EDA notebook (executed, outputs + figures embedded).
-- `reports/figures/` — 6 new figures: `01_missing_value_heatmap.png`, `02_target_distribution.png`, `03_feature_distributions.png`, `04_outlier_boxplots.png`, `05_correlation_heatmap.png`, `06_bivariate_by_churn.png`.
+- **`src/churn_prediction/features.py`** (NEW) — pure feature-engineering module; single source of truth for the modelling contract.
+- **`notebooks/02_feature_engineering.ipynb`** (NEW) — explanatory wrapper: setup → zero-activity removal → derivations/rationale → validation → persist → handoff.
+- **`tests/test_features.py`** (NEW) — 11 unit tests for the module.
+- **`tests/test_config.py`** (FIXED) — was stale after the config refactor (asserted `data_dir == "data/raw"`); rewritten to match the Path-based config.
+- **`data/processed/features.csv`** (GENERATED) — 9,999 rows × (20 features + `churn`).
 
-## Notebook structure (maps 1:1 to PLAN §4.2)
-0. Environment & data loading — reuses the editable-installed `churn_prediction` package; paths resolved centrally by `churn_prediction.config.load_config` (no path manipulation).
-1. Dataset overview — dtypes/missing/unique table, numeric `describe`, missing-value heatmap.
-2. Target distribution — class-balance bar chart + explicit imbalance ratio.
-3. Feature distributions — explicit column groups + histogram grid (symlog for |skew|>2).
-4. Outlier analysis — IQR flagging table + monetary boxplots.
-5. Correlation analysis — Spearman heatmap + ranked feature/target correlation.
-6. Bivariate analysis — violin plots by churn + per-class mean table with relative gap.
-7. Leakage audit — outcome-window / identifier / date checks with printed evidence.
-8. Key findings — written takeaways + explicit handoff to notebook `02`.
+## `features.py` design
+- **Column contract:** `DROP_IMMEDIATELY` (leaky/id/constant) vs. `DATE_INPUT_COLUMNS` (consumed then dropped) — resolves the prior review's Major finding so `tenure_at_first_bet` can be built.
+- **`FEATURE_COLUMNS`** = 13 `BASE_NUMERIC_FEATURES` + 7 `ENGINEERED_FEATURES` — imported by pipeline/scripts to avoid train/serve skew.
+- **`engineer_features(df, *, drop_inactive=True)`** — pure; drops the single zero-activity player, parses date inputs, computes ratios with a safe divide (zero denom → `NaN`, never `inf`), returns exactly `FEATURE_COLUMNS` with the index preserved for target alignment.
+- **`drop_inactive_players`** — removes `live_bets_count == 0` rows (the `USER_16042` decision).
 
-## Key findings surfaced (data-verified)
-- 10,000 rows × 21 cols, single temporal snapshot → stratified K-fold valid.
-- Churn is the **minority** class at **17.28%** (imbalance ≈ 4.8:1). Note: PLAN assumption A3 (70–85% churn=1) was **inverted** — corrected in the notebook narrative.
-- Missing: `avg_bet_amount` (690), deposit fields (~502, co-missing → structural/MNAR).
-- `days_since_last_bet` mean roughly doubles for churned players (recency = dominant signal).
-- `live_bets_count_outcome_window` perfectly separates classes (leak) → confirmed drop list.
+## Engineered features
+`payout_ratio`, `avg_deposit_amount`, `bets_per_active_day`, `recency_ratio`,
+`tenure_at_first_bet`, `active_day_gap`, `made_deposit`.
 
-## Design decisions
-- Column groups (`NUMERIC_FEATURES`, `LEAKY_COLUMNS`, `ID_COLUMNS`, `DATE_COLUMNS`) defined explicitly with a completeness assertion — intended as the source of truth to lift into `src/churn_prediction/features.py`.
-- Spearman (not Pearson) for correlation, given skew and monotonic relationships.
-- Symlog axes for skewed features to keep negatives/zeros (e.g. `ggr`) plottable.
-- Figures saved programmatically for reuse in `reports/solution.md`.
+## Key correctness finding (fixed during this slice)
+The deposit block has **three** states, not two: positive `deposit_count`, explicit
+`0` (489 players, `total_deposit_amount == 0`), and missing (~502, structural). The
+initial `made_deposit = deposit_count.notna()` wrongly flagged the 489 explicit-zero
+players as depositors. Corrected to `made_deposit = (deposit_count.fillna(0) > 0)`, so
+both zero and missing map to 0. Verified: `made_deposit == 0` → 990 rows
+(501 missing after the inactive-row drop + 489 explicit zero), matching the
+`avg_deposit_amount` NaN count exactly. A dedicated test covers the explicit-zero case.
 
-## Review findings resolved (from review-summary.md)
-- **[Major] Reproducibility.** Re-ran `nbconvert --execute --inplace`; execution counts are now contiguous **1..16** with no unexecuted/stale cell (verified programmatically).
-- **[Major] Date-column handoff.** §7, §8, the leakage code cell, and the handoff now distinguish **drop-immediately** (`live_bets_count_outcome_window`, `user_id`, `observation_start/end_date`) from **consume-then-drop** date inputs (`registration_date`, `first_live_bet_date`, `last_live_bet_date`) so `features.py` can build `tenure_at_first_bet`.
-- **[Minor] Zero-activity player.** Surfaced `USER_16042` (single zero-bet row, NaN dates/`ggr_margin`) in the missingness narrative and §8, with an explicit decision to drop it in notebook `02`.
-- **[Minor] Dead code.** Removed unused `import sys` and `from pathlib import Path`; reworded the setup markdown (no more "add src/ to the path").
-- **[Minor] Interpretation tension.** Reconciled the Spearman ranking (engagement ≈ |0.44|) with the recency "largest relative gap" (+117%, ρ 0.23) in §6 and §8; SHAP in notebook `04` will arbitrate.
-- **[Minor] Skew test.** All three plotting cells now use `abs(skew) > SKEW_THRESHOLD` consistently.
+## Validation
+- `uv run pytest -q` → **14 passed** (11 features + 3 config).
+- `uv run --group notebook jupyter nbconvert --execute --inplace notebooks/02_feature_engineering.ipynb` → all cells executed, no errors.
+- Output sanity-checked: shape (9999, 21), NaN pattern as expected (deposit-derived only), `tenure_at_first_bet` range 0–1962 days.
 
-## Behaviour added/changed
-- No source code or scripts modified. Notebook-only deliverable + generated figures.
-
-## Tests added/updated
-- None. EDA notebook has no unit-testable logic; correctness validated by full headless execution. Existing `tests/test_config.py` untouched.
-
-## Validation run
-- `uv run --group notebook jupyter nbconvert --to notebook --execute --inplace notebooks/01_eda.ipynb` → all cells executed with no errors; 6 figures written to `reports/figures/`.
-- Verified all 16 code cells carry contiguous execution counts 1..16 (none `None`) by parsing the committed `.ipynb`.
+## Design decisions / notes
+- Imputation and scaling are intentionally **not** done here — the processed CSV keeps
+  `NaN` in deposit-derived columns; imputation belongs in the sklearn `Pipeline` (notebook `04`).
+- `active_day_gap = 90 − days_active_in_observation` is deliberately collinear with
+  `days_active`/`bet_day_rate` (per PLAN); harmless for trees, handled by regularisation
+  for linear models. Flagged in the notebook's handoff section.
 
 ## Known limitations / risks
-- Notebook is exploratory; the column-group definitions are duplicated here and must be centralised in `features.py` (planned step 2) to avoid drift.
-- `nbconvert` emits an unencrypted-TCP kernel warning — cosmetic, not an error.
+- The missing-vs-explicit-zero deposit distinction is collapsed into a single
+  `made_deposit` flag; if the two states turn out to be semantically different, a second
+  `deposit_info_missing` indicator could be added later.
+- `nbconvert` emits a cosmetic unencrypted-TCP kernel warning (not an error).
 
 ## Suggested commit message
 ```
-docs(eda): add exploratory data analysis notebook (01_eda)
+feat(features): add feature engineering module, notebook, and tests
 
-Implement PLAN §4.2 EDA: overview, target imbalance, distributions,
-outliers, Spearman correlation, bivariate analysis, and leakage audit.
-Surface 17% churn minority class and days_since_last_bet as dominant
-signal; save six figures to reports/figures/.
+Add pure churn_prediction.features (engineer_features + FEATURE_COLUMNS
+contract), notebook 02 that calls/justifies/validates/persists it, and
+unit tests. Split date columns into drop-immediately vs consume-then-drop,
+drop the zero-activity player, and fix made_deposit to treat explicit-zero
+and missing deposits alike. Writes data/processed/features.csv.
 ```

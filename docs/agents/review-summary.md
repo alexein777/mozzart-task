@@ -1,89 +1,89 @@
-# Review Summary — `01_eda.ipynb` (Iteration 2)
+# Review Summary — Feature Engineering slice (`features.py` + `02_feature_engineering.ipynb`)
 
 Reviewer handoff document. Supersedes the previous version.
 
 ## Summary
 
-Re-reviewed `notebooks/01_eda.ipynb` after the Developer addressed the first-round
-findings. **All 6 findings (2 Major, 4 Minor) are resolved.** The notebook now
-executes cleanly end-to-end: a fresh `nbconvert --execute` produced contiguous
-execution counts 1–16 with **no errors**, and the committed on-disk notebook already
-carries those same contiguous counts (no stale/skipped cell remains). Statistics were
-verified against the raw data in the previous round and are unchanged. **No Critical,
-no Major, no Minor findings remain. Approved to proceed to feature engineering.**
-
-Note: the `copilot_getNotebookSummary` "none executed" signal reflects the absence of
-a live VS Code kernel session, not the saved artifact — the on-disk `execution_count`
-values are contiguous 1–16.
+Reviewed `src/churn_prediction/features.py`, `notebooks/02_feature_engineering.ipynb`,
+`tests/test_features.py`, and the generated `data/processed/features.csv` against the
+EDA handoff and PLAN §4.2/§4.3. **Quality is high and the EDA handoff was followed
+faithfully.** I independently recomputed the entire feature matrix and it matches the
+persisted CSV byte-for-byte; all 14 tests pass; both the module and notebook are pure
+and reproducible (notebook on-disk execution counts contiguous 1–8). Every specific
+handoff instruction is implemented: the drop-immediately vs consume-then-drop date
+split, the zero-activity row removal, `tenure_at_first_bet`, the `made_deposit`
+structural-missingness flag, and persistence to `data/processed/features.csv`.
+**0 Critical, 0 Major, 2 Minor.** Approved to proceed to the baseline model.
 
 ## Findings
 
-No open findings. Resolution of the previous round:
+```
+[MINOR] [Clean Code / ML] — Two "engineered" features are perfect affine copies of retained base columns
 
-```
-[RESOLVED] [MAJOR] Reproducibility — clean-execute artifact
-Previously the df.describe() cell was stale (exec_count 3 among 19–33). The committed
-notebook now has contiguous execution counts 1–16; a headless nbconvert --execute
-reproduces them with no errors. Verified.
-```
-
-```
-[RESOLVED] [MAJOR] Date columns handoff conflict
-§7 now separates DROP_IMMEDIATELY (live_bets_count_outcome_window, user_id,
-observation_start/end_date) from DATE_FEATURE_INPUTS (registration_date,
-first_live_bet_date, last_live_bet_date = consume then drop). §8 handoff and
-features.py guidance updated to preserve tenure_at_first_bet inputs. Verified.
-```
-
-```
-[RESOLVED] [MINOR] Zero-activity player edge case
-New "Zero-activity edge case" note documents USER_16042 (live_bets_count = 0, source
-of the 3 single-value NaNs, days_since_last_bet = 90 sentinel) with an explicit
-decision to drop the row in notebook 02 before date-derived features. Verified.
-```
-
-```
-[RESOLVED] [MINOR] Unused import + inaccurate narrative
-`import sys` removed; setup markdown reworded to state the editable install requires
-no path manipulation. Verified.
+File: src/churn_prediction/features.py — recency_ratio, active_day_gap
+Problem: recency_ratio = days_since_last_bet / 90 is a pure rescaling of the base
+  feature days_since_last_bet (verified Pearson = 1.0), and active_day_gap =
+  90 - days_active_in_observation is a pure affine transform of days_active_in_observation
+  and bet_day_rate (verified Pearson = -1.0). All of base + derived are kept in
+  FEATURE_COLUMNS, so the design matrix contains exact linear duplicates. The notebook
+  documents the active_day_gap redundancy but does NOT flag the identical recency_ratio
+  case; the /90 normalisation is also redundant with the StandardScaler in the planned
+  pipeline.
+Why it matters: For unregularised linear models this makes the design matrix singular;
+  for the regularised LogisticRegression/tree candidates it is harmless but adds no
+  information and slightly dilutes the "engineered features add signal" narrative
+  (their univariate Spearman is identical to the base column by construction).
+Recommended fix: Either (a) drop the base or the derived form of each pair before
+  modelling, or (b) explicitly document that recency_ratio is a scaled duplicate of
+  days_since_last_bet (as already done for active_day_gap) and rely on regularisation.
+  A one-line note in the notebook handoff covering recency_ratio closes the gap.
 ```
 
 ```
-[RESOLVED] [MINOR] Interpretation tension (recency vs engagement)
-§6 and §8 now explicitly reconcile the +117% relative-mean gap for days_since_last_bet
-with its lower Spearman rank (0.23) vs engagement counts (≈|0.44|), deferring to
-multivariate SHAP in notebook 04. Verified.
-```
+[MINOR] [Interpretation] — Two engineered features carry ~zero univariate signal but this is not surfaced
 
-```
-[RESOLVED] [MINOR] Inconsistent symlog skew test
-Boxplot and violin cells now use abs(skew) > SKEW_THRESHOLD, consistent with the
-histogram cell. Verified (clean execution).
+File: notebook 02, §3 validation cell (Spearman table)
+Problem: payout_ratio (Spearman -0.013) and tenure_at_first_bet (0.001) show negligible
+  univariate association with churn. The validation cell prints the numbers but the
+  narrative does not comment, so a reader could assume all seven engineered features
+  earned their place.
+Why it matters: Retaining them is fine (they may contribute via interactions and the
+  PLAN requested them), but leaving the near-zero signal uncommented is slightly
+  misleading and misses a chance to pre-register a pruning decision.
+Recommended fix: Add one sentence: payout_ratio and tenure_at_first_bet show no
+  univariate signal and are retained pending multivariate SHAP in notebook 04, to be
+  pruned if they contribute nothing.
 ```
 
 ## What Works Well
 
-- **Full reproducibility now demonstrable.** Contiguous 1–16 execution counts on disk
-  and a clean headless re-run with no errors — the artifact matches its stated
-  validation.
-- **Precise, actionable leakage taxonomy.** The three-way split (drop immediately /
-  consume then drop / keep), backed by named constants in code, removes the ambiguity
-  that could have broken the feature-engineering slice.
-- **Honest, self-correcting interpretation.** The recency-vs-engagement reconciliation
-  and the documented zero-activity edge case show the analysis reasons about its own
-  limits rather than overclaiming.
-- **Numerical integrity** (verified in round 1): churn 17.28%, imbalance 4.79:1, group
-  means, and Spearman ranking all match the raw data.
+- **Faithful, complete handoff execution.** Every item from the prior EDA review is
+  implemented exactly: DROP_IMMEDIATELY vs DATE_INPUT_COLUMNS split, single
+  zero-activity row dropped before date features, tenure_at_first_bet built from the
+  preserved date inputs, made_deposit flag, and CSV persistence.
+- **Correct handling of a real three-state deposit bug.** The `made_deposit =
+  (deposit_count.fillna(0) > 0)` fix correctly collapses explicit-zero (489) and
+  missing (501 post-drop) into "no deposit" = 990, which I confirmed matches the
+  avg_deposit_amount NaN count exactly. A dedicated test guards the explicit-zero case.
+- **Clean architecture / no train-serve skew.** All logic lives in one pure module
+  used by both the notebook and (future) scoring; FEATURE_COLUMNS is the single source
+  of truth; safe-divide yields NaN not inf (verified no infinities in the output); no
+  leakage (live_bets_count_outcome_window and identifiers excluded).
+- **Strong tests and reproducibility.** 14 passing behaviour-asserting tests (contract,
+  leakage exclusion, index alignment for target, derived-value math, NaN-not-inf,
+  drop-inactive toggle); independent recompute matches the persisted CSV exactly;
+  tenure_at_first_bet has no NaN/negatives (0–1962) and recency_ratio stays in [0, 0.8].
 
 ## Recommended Next Steps
 
-1. Proceed to `src/churn_prediction/features.py` + `02_feature_engineering.ipynb`
-   (PLAN steps 2–3), implementing the handoff exactly:
-   - split drops into DROP_IMMEDIATELY vs consume-then-drop date inputs;
-   - drop the single zero-activity row (USER_16042) before date-derived features;
-   - engineer ratio/normalised features + tenure_at_first_bet + deposit-present flag;
-   - persist to data/processed/features.csv.
-2. Lift the NUMERIC_FEATURES / LEAKY_COLUMNS / ID_COLUMNS / DATE_COLUMNS groupings from
-   the notebook into features.py as the single source of truth to avoid drift.
+1. (Minor) Add a one-line note documenting recency_ratio as a scaled duplicate of
+   days_since_last_bet (matching the active_day_gap note); optionally drop one form of
+   each affine pair before modelling.
+2. (Minor) Comment on the two near-zero-signal engineered features (payout_ratio,
+   tenure_at_first_bet) and pre-register a SHAP-based pruning decision for notebook 04.
+3. Proceed to PLAN step 4–5: `src/churn_prediction/pipeline.py` + `evaluate.py` and
+   `03_baseline.ipynb`, consuming `data/processed/features.csv` and importing
+   FEATURE_COLUMNS. Ensure the pipeline's median imputation + missing-indicator interacts
+   sensibly with the deliberately-retained deposit NaNs and the made_deposit flag.
 
-No blockers. The EDA slice is complete and sound.
+No blockers. The feature engineering slice is correct, well-tested, and safe to build on.
