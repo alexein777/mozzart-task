@@ -1,89 +1,81 @@
-# Review Summary — Feature Engineering slice (`features.py` + `02_feature_engineering.ipynb`)
+# Review Summary — Baseline slice (`pipeline.py` + `evaluate.py` + `03_baseline.ipynb`)
 
 Reviewer handoff document. Supersedes the previous version.
 
 ## Summary
 
-Reviewed `src/churn_prediction/features.py`, `notebooks/02_feature_engineering.ipynb`,
-`tests/test_features.py`, and the generated `data/processed/features.csv` against the
-EDA handoff and PLAN §4.2/§4.3. **Quality is high and the EDA handoff was followed
-faithfully.** I independently recomputed the entire feature matrix and it matches the
-persisted CSV byte-for-byte; all 14 tests pass; both the module and notebook are pure
-and reproducible (notebook on-disk execution counts contiguous 1–8). Every specific
-handoff instruction is implemented: the drop-immediately vs consume-then-drop date
-split, the zero-activity row removal, `tenure_at_first_bet`, the `made_deposit`
-structural-missingness flag, and persistence to `data/processed/features.csv`.
-**0 Critical, 0 Major, 2 Minor.** Approved to proceed to the baseline model.
+Reviewed the baseline slice against its stated scope: a deliberately minimal model to
+get fast, honest feedback on the EDA/feature-engineering decisions — with class
+weighting, threshold tuning, imputation strategy, and model comparison explicitly
+deferred to notebook `04`. Judged on that scope, **the slice is correct, clean, and
+well-tested.** I reproduced every reported number exactly (ROC-AUC 0.840 ± 0.009,
+PR-AUC 0.503, Brier 0.109, precision 0.61 / recall 0.27 at 0.5), all 25 tests pass, the
+notebook is reproducible (on-disk execution counts contiguous 1–8), and evaluation is
+genuinely leakage-free (out-of-fold via `cross_val_predict`, imputation/scaling fit
+per-fold inside the pipeline). **0 Critical, 0 Major, 1 Minor.** Approved to proceed to
+notebook `04`.
+
+I did **not** flag the absence of threshold tuning, class weighting, imputation
+alternatives, or model comparison — those are correctly scoped out of this iteration.
 
 ## Findings
 
 ```
-[MINOR] [Clean Code / ML] — Two "engineered" features are perfect affine copies of retained base columns
+[MINOR] [Interpretation] — Coefficient "dominance" and "no counter-intuitive sign" claims overstate what standardized LR coefficients can say under multicollinearity
 
-File: src/churn_prediction/features.py — recency_ratio, active_day_gap
-Problem: recency_ratio = days_since_last_bet / 90 is a pure rescaling of the base
-  feature days_since_last_bet (verified Pearson = 1.0), and active_day_gap =
-  90 - days_active_in_observation is a pure affine transform of days_active_in_observation
-  and bet_day_rate (verified Pearson = -1.0). All of base + derived are kept in
-  FEATURE_COLUMNS, so the design matrix contains exact linear duplicates. The notebook
-  documents the active_day_gap redundancy but does NOT flag the identical recency_ratio
-  case; the /90 normalisation is also redundant with the StandardScaler in the planned
-  pipeline.
-Why it matters: For unregularised linear models this makes the design matrix singular;
-  for the regularised LogisticRegression/tree candidates it is harmless but adds no
-  information and slightly dilutes the "engineered features add signal" narrative
-  (their univariate Spearman is identical to the base column by construction).
-Recommended fix: Either (a) drop the base or the derived form of each pair before
-  modelling, or (b) explicitly document that recency_ratio is a scaled duplicate of
-  days_since_last_bet (as already done for active_day_gap) and rely on regularisation.
-  A one-line note in the notebook handoff covering recency_ratio closes the gap.
-```
-
-```
-[MINOR] [Interpretation] — Two engineered features carry ~zero univariate signal but this is not surfaced
-
-File: notebook 02, §3 validation cell (Spearman table)
-Problem: payout_ratio (Spearman -0.013) and tenure_at_first_bet (0.001) show negligible
-  univariate association with churn. The validation cell prints the numbers but the
-  narrative does not comment, so a reader could assume all seven engineered features
-  earned their place.
-Why it matters: Retaining them is fine (they may contribute via interactions and the
-  PLAN requested them), but leaving the near-zero signal uncommented is slightly
-  misleading and misses a chance to pre-register a pruning decision.
-Recommended fix: Add one sentence: payout_ratio and tenure_at_first_bet show no
-  univariate signal and are retained pending multivariate SHAP in notebook 04, to be
-  pruned if they contribute nothing.
+File / cell: notebook 03, §5 coefficient sanity check + §6 findings
+Problem: The narrative reads individual standardized coefficients as per-feature
+  importance/effect ("live_bets_count dominates", "no sign is counter-intuitive").
+  The feature set contains strongly collinear clusters — the engagement group
+  (live_bets_count, days_active_in_observation, bet_day_rate, bets_per_active_day,
+  active_day_gap) and the monetary group (total_turnover / total_payout / ggr), plus
+  the two affine-duplicate pairs. Under L2 the shared signal is distributed somewhat
+  arbitrarily: live_bets_count absorbs -1.51 while its near-duplicates get small
+  coefficients, and within the monetary block total_payout actually takes a POSITIVE
+  coefficient (+0.139, i.e. "raises churn") while total_turnover/ggr are negative — a
+  classic sign-splitting artifact, not a real effect. So there IS a counter-intuitive
+  sign, and "live_bets_count is the dominant driver" is partly an artifact of which
+  collinear column absorbed the construct.
+Why it matters: A reader could over-trust per-feature coefficient signs/magnitudes that
+  are not stable under this collinearity. The aggregate direction (more engagement →
+  less churn; longer recency → more churn) is sound and that is the valid conclusion
+  from this check.
+Recommended fix: Soften the framing — attribute dominance to the engagement *construct*
+  rather than the single live_bets_count column, note the payout/turnover/ggr sign-split
+  as an expected collinearity artifact, and reaffirm that per-feature importance is
+  deferred to SHAP in notebook 04. No code change needed; this is a one-cell wording fix.
+  (The notebook already partly hedges by pointing to SHAP and noting the affine pairs.)
 ```
 
 ## What Works Well
 
-- **Faithful, complete handoff execution.** Every item from the prior EDA review is
-  implemented exactly: DROP_IMMEDIATELY vs DATE_INPUT_COLUMNS split, single
-  zero-activity row dropped before date features, tenure_at_first_bet built from the
-  preserved date inputs, made_deposit flag, and CSV persistence.
-- **Correct handling of a real three-state deposit bug.** The `made_deposit =
-  (deposit_count.fillna(0) > 0)` fix correctly collapses explicit-zero (489) and
-  missing (501 post-drop) into "no deposit" = 990, which I confirmed matches the
-  avg_deposit_amount NaN count exactly. A dedicated test guards the explicit-zero case.
-- **Clean architecture / no train-serve skew.** All logic lives in one pure module
-  used by both the notebook and (future) scoring; FEATURE_COLUMNS is the single source
-  of truth; safe-divide yields NaN not inf (verified no infinities in the output); no
-  leakage (live_bets_count_outcome_window and identifiers excluded).
-- **Strong tests and reproducibility.** 14 passing behaviour-asserting tests (contract,
-  leakage exclusion, index alignment for target, derived-value math, NaN-not-inf,
-  drop-inactive toggle); independent recompute matches the persisted CSV exactly;
-  tenure_at_first_bet has no NaN/negatives (0–1962) and recency_ratio stays in [0, 0.8].
+- **Leakage-free evaluation done right.** All reported metrics are pooled out-of-fold
+  (`cross_val_predict`), and imputation + scaling are fit inside each CV fold via the
+  pipeline — no train/test contamination. Per-fold ROC-AUC is reported for stability.
+- **Correct, well-scoped baseline choices.** Plain L2 LogisticRegression with no
+  imbalance handling keeps the metrics an honest read of raw feature signal; the
+  notebook is explicit that 0.5 is the wrong operating point and defers tuning — matching
+  the intended purpose exactly.
+- **Clean, reusable modules with good separation.** `pipeline.py` (preprocessor + model
+  factories keyed off FEATURE_COLUMNS) and `evaluate.py` (metrics/plots on
+  `(y_true, y_proba)` so they work with OOF probabilities) are tidy, documented, and
+  independently testable. 11 new tests (3 pipeline + 8 evaluate) cover impute-with-NaN,
+  contract shape, metric keys/values, threshold monotonicity, and plot construction.
+- **Honest, correct headline interpretation.** PR-AUC 0.50 vs 0.17 positive rate framed
+  as ~2.9× lift; recall 0.27 correctly attributed to imbalance and deferred, not
+  papered over. Every number verified against the data.
 
 ## Recommended Next Steps
 
-1. (Minor) Add a one-line note documenting recency_ratio as a scaled duplicate of
-   days_since_last_bet (matching the active_day_gap note); optionally drop one form of
-   each affine pair before modelling.
-2. (Minor) Comment on the two near-zero-signal engineered features (payout_ratio,
-   tenure_at_first_bet) and pre-register a SHAP-based pruning decision for notebook 04.
-3. Proceed to PLAN step 4–5: `src/churn_prediction/pipeline.py` + `evaluate.py` and
-   `03_baseline.ipynb`, consuming `data/processed/features.csv` and importing
-   FEATURE_COLUMNS. Ensure the pipeline's median imputation + missing-indicator interacts
-   sensibly with the deliberately-retained deposit NaNs and the made_deposit flag.
+1. (Minor) Reword the §5/§6 coefficient narrative to talk in terms of the engagement
+   construct and flag the payout/turnover/ggr sign-split as a collinearity artifact;
+   keep per-feature importance for SHAP in notebook 04.
+2. Proceed to `04_model_selection.ipynb` (PLAN §4.2): class weighting + threshold
+   optimisation (recall is the business lever), stronger candidates (RandomForest,
+   GradientBoosting/XGBoost), calibration comparison, and SHAP — which will also
+   arbitrate the low-univariate-signal features (payout_ratio, tenure_at_first_bet) and
+   the affine-duplicate pairs. Treat this baseline (ROC-AUC 0.84 / PR-AUC 0.50) as the
+   number to beat.
 
-No blockers. The feature engineering slice is correct, well-tested, and safe to build on.
+No blockers. The baseline slice achieves its goal: it confirms the engineered features
+are learnable and gives a trustworthy reference point.

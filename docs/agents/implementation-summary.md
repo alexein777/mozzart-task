@@ -1,63 +1,49 @@
-# Implementation Summary — Feature Engineering slice
+# Implementation Summary — Baseline Model slice
 
 Handoff document for the Reviewer Agent. Overwrites the previous version.
 
 ## Implemented task
-PLAN §4.2 (notebook `02`) and §4.3 (`features.py`): moved all feature logic into a
-pure, tested source module and built a thin notebook that calls it, justifies each
-feature, validates signal, and persists the processed dataset.
+PLAN §4.3/§4.2 (partial): built the shared `pipeline.py` + `evaluate.py` modules and a
+deliberately **minimal** baseline notebook (`03_baseline.ipynb`) — plain logistic
+regression, median imputation + scaling, 5-fold stratified CV, full metric suite and
+plots. Goal was quick signal on the EDA/feature-engineering work, not an optimal model.
 
 ## Files changed
-- **`src/churn_prediction/features.py`** (NEW) — pure feature-engineering module; single source of truth for the modelling contract.
-- **`notebooks/02_feature_engineering.ipynb`** (NEW) — explanatory wrapper: setup → zero-activity removal → derivations/rationale → validation → persist → handoff.
-- **`tests/test_features.py`** (NEW) — 11 unit tests for the module.
-- **`tests/test_config.py`** (FIXED) — was stale after the config refactor (asserted `data_dir == "data/raw"`); rewritten to match the Path-based config.
-- **`data/processed/features.csv`** (GENERATED) — 9,999 rows × (20 features + `churn`).
+- **`src/churn_prediction/pipeline.py`** (NEW) — `build_preprocessor` (median impute + standard scale on `FEATURE_COLUMNS`), `build_pipeline(model)`, `build_logistic_baseline`.
+- **`src/churn_prediction/evaluate.py`** (NEW) — `compute_metrics` (ROC-AUC, PR-AUC, Brier, precision/recall/F1) + `plot_roc`/`plot_precision_recall`/`plot_calibration`/`plot_confusion`/`plot_evaluation`. Operate on `(y_true, y_proba)` so they work with OOF predictions.
+- **`notebooks/03_baseline.ipynb`** (NEW) — setup → features/target → pipeline → CV eval → plots → coefficient sanity check → findings/handoff.
+- **`tests/test_pipeline.py`** (NEW, 3) and **`tests/test_evaluate.py`** (NEW, 8).
+- **`reports/figures/`** — `07_baseline_evaluation.png`, `08_baseline_coefficients.png`.
 
-## `features.py` design
-- **Column contract:** `DROP_IMMEDIATELY` (leaky/id/constant) vs. `DATE_INPUT_COLUMNS` (consumed then dropped) — resolves the prior review's Major finding so `tenure_at_first_bet` can be built.
-- **`FEATURE_COLUMNS`** = 13 `BASE_NUMERIC_FEATURES` + 7 `ENGINEERED_FEATURES` — imported by pipeline/scripts to avoid train/serve skew.
-- **`engineer_features(df, *, drop_inactive=True)`** — pure; drops the single zero-activity player, parses date inputs, computes ratios with a safe divide (zero denom → `NaN`, never `inf`), returns exactly `FEATURE_COLUMNS` with the index preserved for target alignment.
-- **`drop_inactive_players`** — removes `live_bets_count == 0` rows (the `USER_16042` decision).
+## Design decisions
+- **Plain LogisticRegression** (default L2, no class weight, no threshold tuning) — keeps metrics reflective of raw feature signal; imbalance handling deferred to notebook `04`. L2 also neutralises the affine-duplicate features so the design matrix stays conditioned.
+- **Out-of-fold evaluation** via `cross_val_predict` — every reported number is on held-out data. Per-fold ROC-AUC via `cross_val_score` for stability.
+- Evaluation helpers decoupled from the model (take `y_true, y_proba`) — more testable and reusable than the PLAN's `(model, X, y)` signature; a deliberate, documented deviation.
+- Imputation kept in the pipeline (fit per-fold), not in `features.py` — no leakage; the processed CSV keeps its deposit `NaN`s.
 
-## Engineered features
-`payout_ratio`, `avg_deposit_amount`, `bets_per_active_day`, `recency_ratio`,
-`tenure_at_first_bet`, `active_day_gap`, `made_deposit`.
-
-## Key correctness finding (fixed during this slice)
-The deposit block has **three** states, not two: positive `deposit_count`, explicit
-`0` (489 players, `total_deposit_amount == 0`), and missing (~502, structural). The
-initial `made_deposit = deposit_count.notna()` wrongly flagged the 489 explicit-zero
-players as depositors. Corrected to `made_deposit = (deposit_count.fillna(0) > 0)`, so
-both zero and missing map to 0. Verified: `made_deposit == 0` → 990 rows
-(501 missing after the inactive-row drop + 489 explicit zero), matching the
-`avg_deposit_amount` NaN count exactly. A dedicated test covers the explicit-zero case.
+## Results (5-fold stratified CV, out-of-fold)
+- **ROC-AUC = 0.840 ± 0.009** (stable across folds) — well above 0.5.
+- **PR-AUC = 0.503** vs a 0.173 positive rate → ~2.9× lift.
+- **Brier = 0.109** — plain LR is already reasonably calibrated.
+- At 0.5 threshold: precision 0.61, **recall 0.27** (expected under imbalance; recall is the notebook-04 lever).
+- Coefficients directionally match EDA: `live_bets_count` dominant (≈ −1.5), activity/recency signs all sensible, no counter-intuitive signs.
 
 ## Validation
-- `uv run pytest -q` → **14 passed** (11 features + 3 config).
-- `uv run --group notebook jupyter nbconvert --execute --inplace notebooks/02_feature_engineering.ipynb` → all cells executed, no errors.
-- Output sanity-checked: shape (9999, 21), NaN pattern as expected (deposit-derived only), `tenure_at_first_bet` range 0–1962 days.
-
-## Design decisions / notes
-- Imputation and scaling are intentionally **not** done here — the processed CSV keeps
-  `NaN` in deposit-derived columns; imputation belongs in the sklearn `Pipeline` (notebook `04`).
-- `active_day_gap = 90 − days_active_in_observation` is deliberately collinear with
-  `days_active`/`bet_day_rate` (per PLAN); harmless for trees, handled by regularisation
-  for linear models. Flagged in the notebook's handoff section.
+- `uv run pytest -q` → **25 passed** (11 features + 3 config + 3 pipeline + 8 evaluate).
+- `uv run --group notebook jupyter nbconvert --execute --inplace notebooks/03_baseline.ipynb` → all cells executed, no errors; 2 figures written.
+- `get_errors` on both new modules: clean.
 
 ## Known limitations / risks
-- The missing-vs-explicit-zero deposit distinction is collapsed into a single
-  `made_deposit` flag; if the two states turn out to be semantically different, a second
-  `deposit_info_missing` indicator could be added later.
+- Deliberately un-tuned: no class weighting, threshold optimisation, or model comparison (all scoped to notebook `04`).
+- Affine-duplicate features (`recency_ratio`/`days_since_last_bet`, `active_day_gap`/`days_active_in_observation`) retained; L2 handles them but one form of each could be dropped for linear models.
 - `nbconvert` emits a cosmetic unencrypted-TCP kernel warning (not an error).
 
 ## Suggested commit message
 ```
-feat(features): add feature engineering module, notebook, and tests
+feat(baseline): add pipeline + evaluate modules and baseline notebook
 
-Add pure churn_prediction.features (engineer_features + FEATURE_COLUMNS
-contract), notebook 02 that calls/justifies/validates/persists it, and
-unit tests. Split date columns into drop-immediately vs consume-then-drop,
-drop the zero-activity player, and fix made_deposit to treat explicit-zero
-and missing deposits alike. Writes data/processed/features.csv.
+Add churn_prediction.pipeline (median impute + scale + LogReg factory) and
+churn_prediction.evaluate (metrics + ROC/PR/calibration/confusion plots),
+with unit tests. Notebook 03 runs 5-fold OOF CV: ROC-AUC 0.84, PR-AUC 0.50
+(2.9x lift), confirming the engineered features carry churn signal.
 ```
