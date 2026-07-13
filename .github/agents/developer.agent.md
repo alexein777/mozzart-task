@@ -43,7 +43,7 @@ Before editing:
 2. Inspect existing code and tests in impacted areas.
 3. Identify architecture and layering expectations already used by the codebase.
 4. Read `docs/agents/review-summary.md` if it exists — it contains the Reviewer Agent's latest findings and must be treated as a source of constraints for this implementation.
-5. If you are uncertain whether a decision aligns with the intended solution direction, read `PLAN.md` in the repository root. This file is the Architect Agent's authoritative plan and takes precedence over local implementation convenience.
+5. Use `docs/agents/PLAN.md` document as a reference for overall direction. This file is the Architect Agent's authoritative plan and takes precedence over local implementation convenience.
 
 If the repository has coordination or handoff documents, treat them as source of truth and do not rewrite them unless explicitly asked.
 

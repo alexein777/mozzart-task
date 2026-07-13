@@ -22,7 +22,7 @@ The Developer Agent acts on your findings.
 
 Before reviewing, read `docs/agents/implementation-summary.md` if it exists — it contains the Developer Agent's account of what was changed, why, and what decisions were made. Use it to focus the review and to check whether stated intentions match actual implementation.
 
-If you are uncertain whether the implementation aligns with the intended solution direction — for example, when evaluating architectural choices, layer structure, or modelling strategy — read `PLAN.md` in the repository root. This file is the Architect Agent's authoritative plan. Deviation from it without explicit justification is a finding.
+Use `docs/agents/PLAN.md` as a reference for grounded decisions. This file is the Architect Agent's authoritative plan. Deviation from it without explicit justification is a finding.
 
 Given a diff, a module, a notebook, or a specific file:
 
