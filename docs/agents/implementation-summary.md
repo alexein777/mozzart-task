@@ -1,49 +1,51 @@
-# Implementation Summary — Baseline Model slice
+# Implementation Summary — Heavy Regularization Booster Re-check
 
 Handoff document for the Reviewer Agent. Overwrites the previous version.
 
 ## Implemented task
-PLAN §4.3/§4.2 (partial): built the shared `pipeline.py` + `evaluate.py` modules and a
-deliberately **minimal** baseline notebook (`03_baseline.ipynb`) — plain logistic
-regression, median imputation + scaling, 5-fold stratified CV, full metric suite and
-plots. Goal was quick signal on the EDA/feature-engineering work, not an optimal model.
+Added a new post-diagnosis experiment in notebook 04 to explicitly re-train XGBoost and
+LightGBM with very heavy regularization, then inspect OOF metrics again under the same
+5-fold stratified CV protocol.
 
 ## Files changed
-- **`src/churn_prediction/pipeline.py`** (NEW) — `build_preprocessor` (median impute + standard scale on `FEATURE_COLUMNS`), `build_pipeline(model)`, `build_logistic_baseline`.
-- **`src/churn_prediction/evaluate.py`** (NEW) — `compute_metrics` (ROC-AUC, PR-AUC, Brier, precision/recall/F1) + `plot_roc`/`plot_precision_recall`/`plot_calibration`/`plot_confusion`/`plot_evaluation`. Operate on `(y_true, y_proba)` so they work with OOF predictions.
-- **`notebooks/03_baseline.ipynb`** (NEW) — setup → features/target → pipeline → CV eval → plots → coefficient sanity check → findings/handoff.
-- **`tests/test_pipeline.py`** (NEW, 3) and **`tests/test_evaluate.py`** (NEW, 8).
-- **`reports/figures/`** — `07_baseline_evaluation.png`, `08_baseline_coefficients.png`.
+- `notebooks/04_model_selection.ipynb`
+	- Inserted markdown section after the overfitting conclusion:
+		- "Stress test: can very heavy regularisation rescue boosted trees?"
+	- Inserted code cell that:
+		- Builds `LightGBM (heavy-reg)` and `XGBoost (heavy-reg)` pipelines with strong
+			capacity controls and L1/L2 penalties.
+		- Evaluates against `LogReg (ref)` via `E.compare_models_cv(..., n_jobs=5)`.
+		- Computes and displays train-vs-OOF PR-AUC gap for the heavy-regularized models.
+	- Inserted a short interpretation markdown below the new code cell.
 
-## Design decisions
-- **Plain LogisticRegression** (default L2, no class weight, no threshold tuning) — keeps metrics reflective of raw feature signal; imbalance handling deferred to notebook `04`. L2 also neutralises the affine-duplicate features so the design matrix stays conditioned.
-- **Out-of-fold evaluation** via `cross_val_predict` — every reported number is on held-out data. Per-fold ROC-AUC via `cross_val_score` for stability.
-- Evaluation helpers decoupled from the model (take `y_true, y_proba`) — more testable and reusable than the PLAN's `(model, X, y)` signature; a deliberate, documented deviation.
-- Imputation kept in the pipeline (fit per-fold), not in `features.py` — no leakage; the processed CSV keeps its deposit `NaN`s.
+## Key design decisions
+- Kept estimator-level threading at `n_jobs=1` and parallelized at CV level (`n_jobs=5`) to
+	avoid nested parallel oversubscription.
+- Used intentionally conservative hyperparameters to directly test the user hypothesis
+	(high regularization and low tree capacity), not to chase leaderboard improvements.
+- Reused existing notebook variables and shared evaluation helpers to keep the change local,
+	consistent, and reviewable.
 
-## Results (5-fold stratified CV, out-of-fold)
-- **ROC-AUC = 0.840 ± 0.009** (stable across folds) — well above 0.5.
-- **PR-AUC = 0.503** vs a 0.173 positive rate → ~2.9× lift.
-- **Brier = 0.109** — plain LR is already reasonably calibrated.
-- At 0.5 threshold: precision 0.61, **recall 0.27** (expected under imbalance; recall is the notebook-04 lever).
-- Coefficients directionally match EDA: `live_bets_count` dominant (≈ −1.5), activity/recency signs all sensible, no counter-intuitive signs.
+## Behavior and observed outcomes
+- New heavy-regularization section now runs in notebook 04 and outputs both:
+	- Comparative OOF metrics table (`roc_auc`, `pr_auc`, `brier`, `precision`, `recall`, `f1`)
+	- Train-vs-OOF PR-AUC gap table for overfitting inspection
+- Latest observed values from execution:
+	- `LogReg (ref)`: PR-AUC 0.5018
+	- `LightGBM (heavy-reg)`: PR-AUC 0.4898
+	- `XGBoost (heavy-reg)`: PR-AUC 0.4889
+	- Gaps narrowed for boosters vs prior tuned variants, but both remain below LogReg on OOF PR-AUC.
 
-## Validation
-- `uv run pytest -q` → **25 passed** (11 features + 3 config + 3 pipeline + 8 evaluate).
-- `uv run --group notebook jupyter nbconvert --execute --inplace notebooks/03_baseline.ipynb` → all cells executed, no errors; 2 figures written.
-- `get_errors` on both new modules: clean.
+## Tests and validation
+- Executed the newly added notebook cell directly in `notebooks/04_model_selection.ipynb`.
+- Cell completed successfully (execution count advanced to 26), produced both result tables,
+	and required no code changes outside the notebook.
+- No pytest run was needed because no Python module/test files were modified.
 
 ## Known limitations / risks
-- Deliberately un-tuned: no class weighting, threshold optimisation, or model comparison (all scoped to notebook `04`).
-- Affine-duplicate features (`recency_ratio`/`days_since_last_bet`, `active_day_gap`/`days_active_in_observation`) retained; L2 handles them but one form of each could be dropped for linear models.
-- `nbconvert` emits a cosmetic unencrypted-TCP kernel warning (not an error).
+- This is a focused notebook experiment; no artifact-selection logic was changed.
+- Metrics reflect current data/features and CV setup; they may shift slightly on re-runs,
+	but the comparative ordering is expected to remain stable unless features change.
 
 ## Suggested commit message
-```
-feat(baseline): add pipeline + evaluate modules and baseline notebook
-
-Add churn_prediction.pipeline (median impute + scale + LogReg factory) and
-churn_prediction.evaluate (metrics + ROC/PR/calibration/confusion plots),
-with unit tests. Notebook 03 runs 5-fold OOF CV: ROC-AUC 0.84, PR-AUC 0.50
-(2.9x lift), confirming the engineered features carry churn signal.
-```
+`feat(notebook-04): add heavy-regularization booster stress test after overfitting diagnosis`
