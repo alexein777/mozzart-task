@@ -29,6 +29,23 @@ def test_build_preprocessor_imputes_and_scales():
     assert not np.isnan(transformed).any()
 
 
+def test_preprocessor_passthrough_preserves_nans_for_native_models():
+    X = _toy_frame()
+    pre = build_preprocessor(impute=False, scale=False)
+    transformed = pre.fit_transform(X)
+    assert transformed.shape == (len(X), len(FEATURE_COLUMNS))
+    # NaNs must survive so tree models (XGBoost/LightGBM) can consume them natively.
+    assert np.isnan(transformed).any()
+
+
+def test_preprocessor_add_indicator_appends_columns():
+    X = _toy_frame()
+    pre = build_preprocessor(add_indicator=True)
+    transformed = pre.fit_transform(X)
+    assert transformed.shape[1] > len(FEATURE_COLUMNS)
+    assert not np.isnan(transformed).any()
+
+
 def test_build_pipeline_wraps_given_model():
     model = LogisticRegression()
     pipe = build_pipeline(model)

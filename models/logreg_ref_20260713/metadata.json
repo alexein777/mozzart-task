@@ -1,0 +1,41 @@
+{
+  "model_name": "LogReg (ref)",
+  "created_at": "2026-07-13T17:37:34",
+  "n_training_rows": 9999,
+  "feature_columns": [
+    "tenure_days",
+    "live_bets_count",
+    "avg_bet_amount",
+    "total_turnover",
+    "total_payout",
+    "ggr",
+    "ggr_margin",
+    "deposit_count",
+    "total_deposit_amount",
+    "deposit_to_turnover_ratio",
+    "days_active_in_observation",
+    "bet_day_rate",
+    "days_since_last_bet",
+    "payout_ratio",
+    "avg_deposit_amount",
+    "bets_per_active_day",
+    "recency_ratio",
+    "tenure_at_first_bet",
+    "active_day_gap",
+    "made_deposit"
+  ],
+  "target_column": "churn",
+  "random_state": 42,
+  "decision_threshold": 0.44,
+  "threshold_objective": "F2",
+  "cv_protocol": "StratifiedKFold(n_splits=5, shuffle=True)",
+  "cv_metrics": {
+    "roc_auc": 0.84,
+    "pr_auc": 0.5018,
+    "brier": 0.172,
+    "precision": 0.3673,
+    "recall": 0.8193,
+    "f1": 0.5073,
+    "threshold": 0.5
+  }
+}

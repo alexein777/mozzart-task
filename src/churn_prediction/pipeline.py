@@ -27,27 +27,63 @@ from churn_prediction.features import FEATURE_COLUMNS
 
 def build_preprocessor(
     numeric_features: Sequence[str] = FEATURE_COLUMNS,
+    *,
+    impute: bool = True,
+    strategy: str = "median",
+    add_indicator: bool = False,
+    scale: bool = True,
 ) -> ColumnTransformer:
-    """Median imputation + standard scaling on the numeric feature set."""
-    numeric = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-        ]
-    )
+    """Numeric preprocessing branch: optional imputation and standard scaling.
+
+    Parameters let notebook 04 run imputation experiments and let tree models that
+    handle ``NaN`` natively (XGBoost, LightGBM) skip imputation/scaling entirely.
+
+    Parameters
+    ----------
+    impute:
+        Add a ``SimpleImputer``. Set ``False`` for models that consume ``NaN`` natively.
+    strategy:
+        ``SimpleImputer`` strategy (``"median"``, ``"mean"``, ...).
+    add_indicator:
+        Append binary missing-indicator columns (captures structural missingness).
+    scale:
+        Add a ``StandardScaler`` (needed for linear/NN models; harmless for trees).
+    """
+    steps = []
+    if impute:
+        steps.append(
+            ("imputer", SimpleImputer(strategy=strategy, add_indicator=add_indicator))
+        )
+    if scale:
+        steps.append(("scaler", StandardScaler()))
+
+    transformer = Pipeline(steps=steps) if steps else "passthrough"
     return ColumnTransformer(
-        transformers=[("num", numeric, list(numeric_features))],
+        transformers=[("num", transformer, list(numeric_features))],
         remainder="drop",
     )
 
 
 def build_pipeline(
-    model: BaseEstimator, numeric_features: Sequence[str] = FEATURE_COLUMNS
+    model: BaseEstimator,
+    numeric_features: Sequence[str] = FEATURE_COLUMNS,
+    *,
+    impute: bool = True,
+    strategy: str = "median",
+    add_indicator: bool = False,
+    scale: bool = True,
 ) -> Pipeline:
-    """Wrap a classifier behind the shared preprocessor."""
+    """Wrap a classifier behind the shared, configurable preprocessor."""
+    preprocessor = build_preprocessor(
+        numeric_features,
+        impute=impute,
+        strategy=strategy,
+        add_indicator=add_indicator,
+        scale=scale,
+    )
     return Pipeline(
         steps=[
-            ("preprocessor", build_preprocessor(numeric_features)),
+            ("preprocessor", preprocessor),
             ("classifier", model),
         ]
     )
