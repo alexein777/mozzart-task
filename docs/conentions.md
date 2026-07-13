@@ -1,0 +1,1 @@
+- I use "we" when describing my work even though I was working alone, because I wanted to mimic professional language I'd use when working in a production system for a real client
